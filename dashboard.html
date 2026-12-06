@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Morpho Liquidator</title>
+<style>
+  :root {
+    --bg: #000;
+    --panel: #0a0a0a;
+    --line: #1f1f1f;
+    --line2: #2e2e2e;
+    --text: #fff;
+    --dim: #8a8a8a;
+    --faint: #555;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: var(--bg); color: var(--text); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+  body { min-height: 100vh; }
+  a { color: inherit; text-decoration: none; border-bottom: 1px solid var(--line2); }
+  a:hover { border-color: var(--text); }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 28px 32px 48px; }
+
+  header { display: flex; align-items: center; justify-content: space-between; padding-bottom: 22px; border-bottom: 1px solid var(--line); }
+  .brand { display: flex; align-items: baseline; gap: 14px; }
+  .brand h1 { font-size: 15px; font-weight: 600; letter-spacing: .22em; text-transform: uppercase; }
+  .brand span { font-family: var(--mono); font-size: 12px; color: var(--dim); }
+  .status { display: flex; align-items: center; gap: 18px; font-family: var(--mono); font-size: 12px; color: var(--dim); }
+  .pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--line2); border-radius: 999px; color: var(--text); letter-spacing: .12em; text-transform: uppercase; font-size: 11px; }
+  .pill.live { background: var(--text); color: var(--bg); border-color: var(--text); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: pulse 1.6s ease-in-out infinite; }
+  .pill.off .dot { animation: none; opacity: .4; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .25; } }
+
+  .hero { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--line); }
+  .hero > div { padding: 30px 24px 26px 0; }
+  .hero > div + div { padding-left: 24px; border-left: 1px solid var(--line); }
+  .label { font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: var(--dim); margin-bottom: 12px; }
+  .big { font-size: 40px; font-weight: 300; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .sub { margin-top: 8px; font-family: var(--mono); font-size: 12px; color: var(--faint); }
+
+  .stats { display: grid; grid-template-columns: repeat(6, 1fr); border-bottom: 1px solid var(--line); }
+  .stats > div { padding: 18px 16px 18px 0; }
+  .stats > div + div { padding-left: 16px; border-left: 1px solid var(--line); }
+  .stats .v { font-family: var(--mono); font-size: 18px; font-variant-numeric: tabular-nums; }
+
+  .cols { display: grid; grid-template-columns: 1.35fr 1fr; gap: 0; margin-top: 0; }
+  section { padding-top: 28px; }
+  .cols > section:first-child { padding-right: 28px; border-right: 1px solid var(--line); }
+  .cols > section:last-child { padding-left: 28px; }
+  h2 { font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: var(--dim); font-weight: 500; margin-bottom: 14px; display: flex; justify-content: space-between; }
+  h2 em { font-style: normal; color: var(--faint); font-family: var(--mono); letter-spacing: 0; text-transform: none; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; font-weight: 400; color: var(--faint); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; padding: 0 0 10px; border-bottom: 1px solid var(--line); }
+  td { padding: 11px 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  th, td { padding-right: 20px; }
+  th:last-child, td:last-child { padding-right: 0; }
+  td.m, th.m { font-family: var(--mono); font-size: 12px; }
+  td.r, th.r { text-align: right; }
+  tr.under td { background: var(--text); color: var(--bg); }
+  tr.under td:first-child { padding-left: 8px; }
+  tr.under td:last-child { padding-right: 8px; }
+  .bar { position: relative; height: 4px; background: var(--line2); width: 120px; display: inline-block; vertical-align: middle; margin-right: 10px; }
+  .bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--text); }
+  tr.under .bar { background: #bbb; }
+  tr.under .bar i { background: var(--bg); }
+
+  .feed { list-style: none; font-family: var(--mono); font-size: 12px; max-height: 560px; overflow: auto; }
+  .feed li { display: grid; grid-template-columns: 64px 1fr; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); color: var(--dim); line-height: 1.5; }
+  .feed li time { color: var(--faint); }
+  .feed li.hit { color: var(--text); }
+  .feed li.win { color: var(--bg); background: var(--text); padding-left: 8px; padding-right: 8px; }
+  .feed li.win time { color: #444; }
+  .empty { color: var(--faint); font-family: var(--mono); font-size: 12px; padding: 18px 0; }
+
+  footer { margin-top: 36px; padding-top: 18px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 28px; font-family: var(--mono); font-size: 12px; color: var(--faint); }
+  footer b { color: var(--dim); font-weight: 400; margin-right: 8px; }
+  .err { color: var(--text); }
+
+  @media (max-width: 900px) {
+    .wrap { padding: 20px 18px 40px; }
+    .hero { grid-template-columns: repeat(2, 1fr); }
+    .hero > div:nth-child(3) { padding-left: 0; border-left: 0; }
+    .hero > div:nth-child(n+3) { border-top: 1px solid var(--line); }
+    .stats { grid-template-columns: repeat(3, 1fr); }
+    .stats > div:nth-child(4) { padding-left: 0; border-left: 0; }
+    .cols { grid-template-columns: 1fr; }
+    .cols > section:first-child { padding-right: 0; border-right: 0; }
+    .cols > section:last-child { padding-left: 0; }
+    .big { font-size: 32px; }
+    .brand span, #ago { display: none; }
+    th:nth-child(2), td:nth-child(2) { display: none; }
+    .bar { width: 56px; }
+    .feed li { grid-template-columns: 58px 1fr; }
+    .feed li span { overflow-wrap: anywhere; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand"><h1>Morpho Liquidator</h1><span>Base</span></div>
+    <div class="status">
+      <span id="ago">connecting…</span>
+      <span id="mode" class="pill off"><span class="dot"></span><span id="modeText">Offline</span></span>
+    </div>
+  </header>
+
+  <div class="hero">
+    <div><div class="label">Profit in contract</div><div class="big" id="profit">–</div><div class="sub" id="profitSub">&nbsp;</div></div>
+    <div><div class="label">Liquidations</div><div class="big" id="liqs">–</div><div class="sub" id="liqsSub">&nbsp;</div></div>
+    <div><div class="label">Near liquidation</div><div class="big" id="hot">–</div><div class="sub">within 5% of the limit</div></div>
+    <div><div class="label">Positions watched</div><div class="big" id="pos">–</div><div class="sub" id="posSub">&nbsp;</div></div>
+  </div>
+
+  <div class="stats">
+    <div><div class="label">Markets</div><div class="v" id="markets">–</div></div>
+    <div><div class="label">Checks</div><div class="v" id="checks">–</div></div>
+    <div><div class="label">Candidates</div><div class="v" id="cands">–</div></div>
+    <div><div class="label">Gas balance</div><div class="v" id="gas">–</div></div>
+    <div><div class="label">Uptime</div><div class="v" id="uptime">–</div></div>
+    <div><div class="label">Check every</div><div class="v" id="every">–</div></div>
+  </div>
+
+  <div class="cols">
+    <section>
+      <h2>Closest to liquidation <em id="hotCount"></em></h2>
+      <table>
+        <thead><tr><th>Market</th><th class="m">Borrower</th><th class="r">Debt</th><th>Health</th></tr></thead>
+        <tbody id="hotRows"></tbody>
+      </table>
+      <div class="empty" id="hotEmpty" hidden>No positions near liquidation right now.</div>
+    </section>
+    <section>
+      <h2>Activity <em>latest first</em></h2>
+      <ul class="feed" id="feed"></ul>
+      <div class="empty" id="feedEmpty" hidden>Quiet. Waiting for a position to go underwater.</div>
+    </section>
+  </div>
+
+  <footer>
+    <span><b>Wallet</b><a id="wallet" target="_blank" rel="noopener"></a></span>
+    <span><b>Contract</b><a id="contract" target="_blank" rel="noopener"></a></span>
+    <span id="errWrap" hidden><b>Last error</b><span class="err" id="err"></span></span>
+  </footer>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const short = (a) => a ? a.slice(0, 6) + "…" + a.slice(-4) : "";
+const num = (n) => n == null ? "–" : Number(n).toLocaleString("en-US");
+const usd = (n) => n == null ? "–" : "$" + Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+let last = null;
+
+function since(iso) {
+  if (!iso) return "never";
+  const s = Math.max(0, Math.round((Date.now() - new Date(iso)) / 1000));
+  if (s < 60) return s + "s ago";
+  if (s < 3600) return Math.floor(s / 60) + "m ago";
+  return Math.floor(s / 3600) + "h ago";
+}
+function dur(iso) {
+  const s = Math.round((Date.now() - new Date(iso)) / 1000);
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`;
+}
+
+function render(d) {
+  last = d;
+  const mode = $("mode");
+  mode.className = "pill " + (d.dryRun ? "" : "live");
+  $("modeText").textContent = d.dryRun ? "Dry run" : "Live";
+
+  const bal = d.balances || [];
+  const total = bal.reduce((s, b) => s + (b.usd || 0), 0);
+  $("profit").textContent = usd(total);
+  $("profitSub").textContent = bal.filter((b) => b.amount > 0).map((b) => `${Number(b.amount).toLocaleString("en-US", { maximumFractionDigits: 4 })} ${b.symbol}`).join(" · ") || "nothing yet";
+
+  $("liqs").textContent = num(d.success || 0);
+  $("liqsSub").textContent = `${num(d.sent || 0)} sent`;
+  $("hot").textContent = num(d.hot ?? 0);
+  $("pos").textContent = num(d.positions);
+  $("posSub").textContent = d.lastFull ? `full scan ${since(d.lastFull)}` : "first scan running";
+  $("markets").textContent = num(d.markets);
+  $("checks").textContent = num(d.checks);
+  $("cands").textContent = num(d.candidates);
+  $("gas").textContent = d.gasEth == null ? "–" : Number(d.gasEth).toFixed(5) + " ETH";
+  $("uptime").textContent = dur(d.started);
+  $("every").textContent = d.checkSec + "s";
+
+  const rows = d.hotList || [];
+  $("hotCount").textContent = rows.length ? `top ${rows.length}` : "";
+  $("hotEmpty").hidden = rows.length > 0;
+  $("hotRows").innerHTML = rows.map((r) => {
+    const under = r.ratio >= 100;
+    const w = Math.max(2, Math.min(100, ((r.ratio - 95) / 5) * 100));
+    return `<tr class="${under ? "under" : ""}">
+      <td>${esc(r.pair)}</td>
+      <td class="m"><a href="https://basescan.org/address/${esc(r.borrower)}" target="_blank" rel="noopener">${short(r.borrower)}</a></td>
+      <td class="r m">${r.debtUsd == null ? "–" : usd(r.debtUsd)}</td>
+      <td class="m"><span class="bar"><i style="width:${w}%"></i></span>${r.ratio.toFixed(2)}%${under ? " · underwater" : ""}</td>
+    </tr>`;
+  }).join("");
+
+  const feed = d.recent || [];
+  $("feedEmpty").hidden = feed.length > 0;
+  $("feed").innerHTML = feed.map((line) => {
+    const t = new Date(line.slice(0, 24)).toLocaleTimeString("en-GB", { hour12: false }), msg = line.slice(25);
+    const cls = /SUCCESS|SENT/.test(msg) ? "win" : /DRY RUN would|REVERTED|error/.test(msg) ? "hit" : "";
+    return `<li class="${cls}"><time>${t}</time><span>${esc(msg)}</span></li>`;
+  }).join("");
+
+  $("wallet").textContent = short(d.wallet);
+  $("wallet").href = `https://basescan.org/address/${d.wallet}`;
+  $("contract").textContent = short(d.liquidator);
+  $("contract").href = `https://basescan.org/address/${d.liquidator}`;
+  $("errWrap").hidden = !d.lastError;
+  $("err").textContent = d.lastError || "";
+}
+
+async function poll() {
+  try {
+    const r = await fetch("/api/status", { cache: "no-store" });
+    render(await r.json());
+  } catch {
+    $("mode").className = "pill off";
+    $("modeText").textContent = "Offline";
+  }
+}
+setInterval(() => { if (last) $("ago").textContent = "last check " + since(last.lastCheck); }, 1000);
+setInterval(poll, 2000);
+poll();
+</script>
+</body>
+</html>
