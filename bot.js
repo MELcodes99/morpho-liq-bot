@@ -195,51 +195,55 @@ const debtUsd = (amount, token) => {
 };
 
 async function check(full) {
+  // Streaming full scan: process ONE market at a time so peak memory stays small.
   const ids = [...markets.keys()];
-  if (full) for (const id of ids) { await usdPrice(markets.get(id).params.loanToken); await tokenInfo(markets.get(id).params.collateralToken); }
-  const calls = [];
-  const map = [];
+  const candidates = [];
+  let dropped = 0, scanned = 0;
+  const total = ids.length;
   for (const id of ids) {
     const m = markets.get(id);
+    if (!m) continue;
+    if (full) { await usdPrice(m.params.loanToken); await tokenInfo(m.params.collateralToken); }
     const list = full ? [...m.borrowers] : [...m.borrowers].filter((b) => hot.has(id + ":" + b));
-    if (!list.length) continue;
-    calls.push({ target: MORPHO, data: morphoI.encodeFunctionData("market", [id]) }); map.push({ kind: "market", id });
-    calls.push({ target: m.params.oracle, data: oracleI.encodeFunctionData("price") }); map.push({ kind: "price", id });
-    for (const b of list) { calls.push({ target: MORPHO, data: morphoI.encodeFunctionData("position", [id, b]) }); map.push({ kind: "pos", id, b }); }
-  }
-  if (!calls.length) { stats.checks++; stats.lastCheck = now(); return; }
-  const res = await batch(calls, full ? "full scan" : null);
-  const mk = {}, px = {};
-  const candidates = [];
-  let dropped = 0;
-  res.forEach((r, i) => {
-    const t = map[i];
-    if (!r.success) return;
-    if (t.kind === "market") mk[t.id] = morphoI.decodeFunctionResult("market", r.returnData);
-    else if (t.kind === "price") px[t.id] = oracleI.decodeFunctionResult("price", r.returnData)[0];
-    else {
-      const p = morphoI.decodeFunctionResult("position", r.returnData);
-      const m = mk[t.id], price = px[t.id];
-      const mkt = markets.get(t.id);
-      if (!mkt) return;
-      const k = t.id + ":" + t.b;
-      if (p.borrowShares === 0n) { if (full) { mkt.borrowers.delete(t.b); noDebt.add(k); hot.delete(k); hotInfo.delete(k); dropped++; } return; }
-      if (!m || !price) return;
-      const borrow = toAssetsUp(p.borrowShares, m.totalBorrowAssets, m.totalBorrowShares);
-      const usd = debtUsd(borrow, mkt.params.loanToken);
-      if (full && usd != null && usd < MIN_DEBT_USD) { mkt.borrowers.delete(t.b); noDebt.add(k); hot.delete(k); hotInfo.delete(k); dropped++; return; }
-      const maxBorrow = (((p.collateral * price) / ORACLE_SCALE) * mkt.params.lltv) / WAD;
-      if (maxBorrow > 0n && borrow * 100n >= maxBorrow * BigInt(HOT_PCT)) {
-        hot.add(k);
-        const sym = (a) => tokens.get(a.toLowerCase())?.symbol ?? "?";
-        hotInfo.set(k, { pair: sym(mkt.params.collateralToken) + "/" + sym(mkt.params.loanToken), borrower: t.b, ratio: Number((borrow * 1000000n) / maxBorrow) / 10000, debtUsd: usd });
-      } else { hot.delete(k); hotInfo.delete(k); }
-      if (borrow > maxBorrow) candidates.push({ id: t.id, borrower: t.b, borrowShares: p.borrowShares, collateral: p.collateral, borrow, price, usd });
+    if (list.length) {
+      const calls = [
+        { target: MORPHO, data: morphoI.encodeFunctionData("market", [id]) },
+        { target: m.params.oracle, data: oracleI.encodeFunctionData("price") },
+      ];
+      for (const b of list) calls.push({ target: MORPHO, data: morphoI.encodeFunctionData("position", [id, b]) });
+      const res = await batch(calls);
+      if (res[0].success && res[1].success) {
+        const market = morphoI.decodeFunctionResult("market", res[0].returnData);
+        const price = oracleI.decodeFunctionResult("price", res[1].returnData)[0];
+        for (let i = 2; i < res.length; i++) {
+          if (!res[i].success) continue;
+          const b = list[i - 2];
+          const k = id + ":" + b;
+          const p = morphoI.decodeFunctionResult("position", res[i].returnData);
+          if (p.borrowShares === 0n) { if (full) { m.borrowers.delete(b); noDebt.add(k); hot.delete(k); hotInfo.delete(k); dropped++; } continue; }
+          if (!price) continue;
+          const borrow = toAssetsUp(p.borrowShares, market.totalBorrowAssets, market.totalBorrowShares);
+          const usd = debtUsd(borrow, m.params.loanToken);
+          if (full && usd != null && usd < MIN_DEBT_USD) { m.borrowers.delete(b); noDebt.add(k); hot.delete(k); hotInfo.delete(k); dropped++; continue; }
+          const maxBorrow = (((p.collateral * price) / ORACLE_SCALE) * m.params.lltv) / WAD;
+          if (maxBorrow > 0n && borrow * 100n >= maxBorrow * BigInt(HOT_PCT)) {
+            hot.add(k);
+            const sym = (a) => tokens.get(a.toLowerCase())?.symbol ?? "?";
+            hotInfo.set(k, { pair: sym(m.params.collateralToken) + "/" + sym(m.params.loanToken), borrower: b, ratio: Number((borrow * 1000000n) / maxBorrow) / 10000, debtUsd: usd });
+          } else { hot.delete(k); hotInfo.delete(k); }
+          if (borrow > maxBorrow) candidates.push({ id, borrower: b, borrowShares: p.borrowShares, collateral: p.collateral, borrow, price, usd });
+        }
+      }
     }
-  });
+    if (full && ++scanned % 20 === 0) log(`  full scan: ${scanned}/${total} markets`);
+  }
   stats.checks++; stats.lastCheck = now(); stats.hot = hot.size;
-  if (full) stats.lastFull = now();
-  if (full) { let n = 0; for (const m of markets.values()) n += m.borrowers.size; stats.positions = n; log(`Full scan done: ${n} positions >= $${MIN_DEBT_USD} debt (dropped ${dropped} empty/dust), ${hot.size} within ${100 - HOT_PCT}% of liquidation`); }
+  if (full) {
+    stats.lastFull = now();
+    let n = 0; for (const mm of markets.values()) n += mm.borrowers.size;
+    stats.positions = n;
+    log(`Full scan done: ${n} positions >= $${MIN_DEBT_USD} debt (dropped ${dropped} empty/dust), ${hot.size} within ${100 - HOT_PCT}% of liquidation`);
+  }
   for (const c of candidates) await tryLiquidate(c).catch((e) => note(`error on ${c.borrower.slice(0, 10)}: ${e.shortMessage || e.message}`));
 }
 
